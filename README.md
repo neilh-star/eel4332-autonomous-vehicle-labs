@@ -1,6 +1,6 @@
 # EEL 4332 — Introduction to Autonomous Vehicles
 
-> **Before each lab:** use branch **`main`**, fetch instructor updates, and verify your local copy includes them. Start with [Setup Part 6](lab00_setup/README.md#part-6--fork-and-clone-the-course-repository) and the [fork/clone/update guide](docs/UPDATING_COURSE_REPOSITORY.md). A fork or ZIP created earlier does not update itself. Labs 4–5 and the final include explicit version checks.
+> **Before each lab:** use branch **`final-project-indoor-outdoor`**, fetch instructor updates, and verify your local copy includes them. Start with [Setup Part 6](lab00_setup/README.md#part-6--fork-and-clone-the-course-repository) and the [fork/clone/update guide](docs/UPDATING_COURSE_REPOSITORY.md). A fork or ZIP created earlier does not update itself. Labs 4–5 and the final include explicit version checks.
 
 > [!IMPORTANT]
 > **Stop Gazebo with Ctrl+C in its launch terminal—not just the window's × button.** Closing the GUI can leave the simulation server and ROS nodes running, causing duplicate simulations or a GUI that does not match the robot/world queried from the terminal.
@@ -23,7 +23,7 @@
 
 ## Goosebot preparation before the final
 
-Complete the [required Goosebot warm-up](final_project_simulation/README.md#goosebot-warm-up) after Labs 4–5 and the final's package setup. Use native Ubuntu/WSL + Jazzy and the same workspace as the final. Docker and stereo RTAB-Map are optional alternatives/extensions. The warm-up uses a supplied map and perfect localization; the final requires supplied LiDAR, a new SLAM map and AMCL.
+After Labs 4–5 and the final's package setup, complete the [short Goosebot readiness check](final_project_simulation/README.md#goosebot-readiness-check) in IST and again when switching to campus: drive briefly and verify `/scan`, RobotModel and TF. Then proceed directly to SLAM mapping. The separate practice arena and perfect-map Nav2 goal are [optional troubleshooting exercises](final_project_simulation/README.md#goosebot-warm-up), with no separate submission. Use native Ubuntu/WSL + Jazzy and the final's workspace; Docker and stereo RTAB-Map remain optional.
 
 ## ROS 2 + Gazebo + Goosebot Laboratory Repository
 
@@ -37,7 +37,7 @@ The course uses a simulation-first workflow and ends with a **Goosebot simulatio
 
 ## Course simulation instructions — start here
 
-Select **Jazzy** on each ROBOTIS page. Use **TurtleBot3 Waffle in TurtleBot3 World** for Lab 2 and the first parts of Labs 4–5. Labs 4–5 also use **TurtleBot3 House with Waffle Pi**. The final uses the provided **Goosebot model + supplied 2-D LiDAR** in IST or the campus world.
+Select **Jazzy** on each ROBOTIS page. Use **TurtleBot3 Waffle in TurtleBot3 World** for Lab 2 and the first parts of Labs 4–5. Labs 4–5 also use **TurtleBot3 House with Waffle Pi**. The final uses the provided **Goosebot model + supplied 2-D LiDAR** in both IST and the campus world.
 
 | Step | Official guide | Course assignment |
 |---|---|---|
@@ -83,14 +83,14 @@ Lab 3 first develops differential-drive kinematics and wheel odometry as prepara
 | [03](lab03_vehicle_modeling/README.md) | Predict vehicle motion | Implement and test assigned motion models and odometry |
 | [04 - SLAM](lab04_slam/README.md) | Map World and House | Map both environments with Cartographer; retain separate maps and reuse both in Lab 5 |
 | [05 - Nav2](lab05_navigation/README.md) | Navigate in World and House | Use each matching map/model; reach one World goal and two House goals in different rooms |
-| [Goosebot warm-up](final_project_simulation/README.md#goosebot-warm-up) | Verify the supplied Goosebot in the low-wall practice arena | Drive manually, reach one goal with the perfect-map setup; screenshot + two sentences or in-class demo |
-| [Final](final_project_simulation/README.md) | Goosebot delivery in IST or campus simulation | Use the supplied LiDAR, create a map, localize, navigate to three deliveries/home, test a blocked route |
+| [Goosebot readiness check](final_project_simulation/README.md#goosebot-readiness-check) | Verify Goosebot in each IST/campus world before mapping | Brief manual driving; check `/scan`, RobotModel and TF; no separate submission |
+| [Final](final_project_simulation/README.md) | Indoor/outdoor Goosebot navigation | Map both worlds; AMCL indoors, GPS fusion outdoors; two destinations/Home each; LiDAR and ordinary-GPS/RTK-like comparisons; IST blocked route |
 
 ## How these labs map to the course
 
-Labs 1-3 establish operation and modeling. Lab 4 integrates sensors, timestamps, TF, odometry, and SLAM into a mapping deliverable. Lab 5 introduces saved-map localization and guided navigation. The final transfers these skills to the supplied Goosebot model: students use the supplied 2-D LiDAR and build a new map in IST or the campus world, then navigate with AMCL/Nav2 and test a blocked route.
+Labs 1-3 establish operation and modeling. Lab 4 integrates sensors, timestamps, TF, odometry, and SLAM into a mapping deliverable. Lab 5 introduces saved-map localization and guided navigation. The final transfers these skills to the supplied Goosebot model: students map both IST and campus with the supplied LiDAR, compare ordinary GPS with RTK-like localization, navigate using AMCL indoors and live GPS fusion outdoors, and test an IST blocked route.
 
-The former Labs 04-09 are condensed into Labs 04 and 05. Detailed theory is in each lab's **OPTIONAL_BACKGROUND.md**. Separate Kalman-filter, A*, Pure Pursuit, and safety-monitor implementations are optional extensions. Nav2 supplies the live planner/controller. The final's required integration task is mapping/localization/navigation, followed by a short LiDAR settings observation. A mission client is optional. The [legacy sequence](optional_legacy/previous_lab_sequence/README.md) remains an optional reference.
+The former Labs 04-09 are condensed into Labs 04 and 05. Detailed theory is in each lab's **OPTIONAL_BACKGROUND.md**. Separate Kalman-filter, A*, Pure Pursuit, and safety-monitor implementations are optional extensions. Nav2 supplies the live planner/controller. The final's required integration task is mapping/localization/navigation, with an indoor LiDAR comparison and a supplied outdoor GPS/RTK-like experiment. A mission client is optional. The [legacy sequence](optional_legacy/previous_lab_sequence/README.md) remains an optional reference.
 
 See the [course map](docs/COURSE_MAP.md) for topic placement and the [simulation runbook](docs/SIMULATION_WORKFLOW.md) for the shared launch workflow.
 
@@ -105,19 +105,19 @@ See the [course map](docs/COURSE_MAP.md) for topic placement and the [simulation
 
 ## Fork, open, and sync
 
-New students: [fork and clone through Setup Part 6](lab00_setup/README.md#part-6--fork-and-clone-the-course-repository), selecting `main`. Existing students: save work, verify your fork/instructor remotes and branch, and follow [the update guide](docs/UPDATING_COURSE_REPOSITORY.md). Do this before every lab, especially Labs 4–5 and the final.
+New students: [fork and clone through Setup Part 6](lab00_setup/README.md#part-6--fork-and-clone-the-course-repository), selecting `final-project-indoor-outdoor`. Existing students: save work, verify your fork/instructor remotes and branch, and follow [the update guide](docs/UPDATING_COURSE_REPOSITORY.md). Do this before every lab, especially Labs 4–5 and the final.
 
-With saved work and a clean working tree on `main`:
+With saved work and a clean working tree on `final-project-indoor-outdoor`:
 
 ```bash
 git fetch upstream &&
-git merge --no-edit upstream/main &&
-git merge-base --is-ancestor upstream/main HEAD &&
-echo "Current checkout includes the latest fetched main course commits"
+git merge --no-edit upstream/final-project-indoor-outdoor &&
+git merge-base --is-ancestor upstream/final-project-indoor-outdoor HEAD &&
+echo "Current checkout includes the latest fetched final-project-indoor-outdoor course commits"
 git log -1 --oneline
 ```
 
-After success, `git push -u origin main` backs up your combined work. VS Code Sync synchronizes the tracked fork, not instructor updates. Preserve both maps for Labs 4–5; use each lab's current model/map commands.
+After success, `git push -u origin final-project-indoor-outdoor` backs up your combined work. VS Code Sync synchronizes the tracked fork, not instructor updates. Preserve both maps for Labs 4–5; use each lab's current model/map commands.
 
 ## Repository structure
 

@@ -15,7 +15,7 @@ This is a student-facing university laboratory repository for **EEL 4332 — Int
 - Required final: `final_project_simulation/README.md`; Goosebot lane following is the completed hardware component.
 - Physical Goosebot SLAM/Nav2 is optional.
 - Separate Kalman, A*, Pure Pursuit, and synthetic safety-monitor implementations are optional extensions. Preserve their TODOs.
-- Labs 4–5 provide guided mapping/navigation preparation. Final student work is mapping, localization, navigation and explanation, followed by a short LiDAR settings activity. The baseline LiDAR/bridge/wheel visualization is supplied. The mission-client scaffold is an optional extension; preserve its TODOs.
+- Labs 4–5 provide guided mapping/navigation preparation. Final student work is mapping, localization, navigation and explanation, with an indoor LiDAR comparison, supplied outdoor GPS fusion comparison, and an assessed system explanation. The baseline LiDAR/bridge/wheel visualization is supplied. The mission-client scaffold is an optional extension; preserve its TODOs.
 
 ## Student code
 
@@ -42,12 +42,12 @@ This is a student-facing university laboratory repository for **EEL 4332 — Int
 
 ## ROS / Gazebo
 
-- Lab 2 and the first environment in Labs 4–5 use ROBOTIS Jazzy Waffle/World; Labs 4–5 also use House with Waffle Pi. Cartographer is used for Lab 4 mapping. The final uses the provided Goosebot model with a supplied 2-D LiDAR, LiDAR SLAM Toolbox, and saved-map AMCL/Nav2 in IST interior or the campus world (custom world optional). These new integrations require instructor simulation validation.
+- Lab 2 and the first environment in Labs 4–5 use ROBOTIS Jazzy Waffle/World; Labs 4–5 also use House with Waffle Pi. Cartographer is used for Lab 4 mapping. The final uses the provided Goosebot model with a supplied 2-D LiDAR, LiDAR SLAM Toolbox, and saved-map AMCL/Nav2 indoors and live GPS-aided Nav2 outdoors (custom world optional). These new integrations require instructor simulation validation.
 - Keep required course READMEs self-contained with the necessary official Jazzy commands, explicit sourcing/model exports, and terminal assignments. ROBOTIS links are references, not additional required procedures.
-- Do not reintroduce nav2_minimal_tb3_sim or the obsolete TurtleBot SLAM Toolbox workflow into Labs 2/4/5. The final's documented Goosebot LiDAR SLAM Toolbox workflow is explicitly authorized. The Goosebot ground-truth localizer is allowed only for the required warm-up; it must not be used as final-project SLAM/AMCL evidence.
+- Do not reintroduce nav2_minimal_tb3_sim or the obsolete TurtleBot SLAM Toolbox workflow into Labs 2/4/5. The final's documented Goosebot LiDAR SLAM Toolbox workflow is explicitly authorized. The Goosebot ground-truth localizer is allowed only for the optional troubleshooting warm-up; it must not be used as final-project SLAM/AMCL evidence.
 
 
-- Required Goosebot warm-up: native WSL/Jazzy in the final's workspace, supplied low-wall practice arena, manual driving and one perfect-map Nav2 goal. Docker and stereo RTAB-Map are optional. Perfect localization is permitted only for this warm-up, never as the final SLAM/AMCL result.
+- Required Goosebot readiness check: use each IST/campus world, confirm brief manual driving, /scan, RobotModel and TF before SLAM. The low-wall practice arena and perfect-map Nav2 goal are optional troubleshooting exercises with no separate submission. Use native WSL/Jazzy in the final's workspace; Docker and stereo RTAB-Map are optional. Perfect localization is permitted only for the optional exercise, never as the final SLAM/AMCL result.
 - Lab 4 maps both TurtleBot3 World (waffle) and House (waffle_pi), in separate Cartographer sessions/maps. Keep two videos, one per environment, each showing exploration and revisit. Lab 5 navigates in both: one World goal with waffle/map.yaml and two House goals in different rooms with waffle_pi/house_map.yaml. Keep one joined video plus a short Nav2 explanation; tuning is optional.
 - Goosebot source Python scripts need executable permission before --symlink-install; verify installed libexec names after building. Copy the complete source package and preserve model edits.
 - Target ROS 2 Jazzy and modern Gazebo.
@@ -79,4 +79,6 @@ Preserve this order where practical:
 10. What to Submit
 11. Troubleshooting
 
-- Final simplification: supply the LiDAR mount/sensor, /scan bridge and wheel joint-state visualization automatically. Do not require manual Xacro/sensor construction before mapping. Place the short inspect/change-one-LiDAR-setting activity after the mapping, AMCL/Nav2 and blocked-route workflow. Preserve mission-client and unrelated algorithm TODOs.
+- Final simplification: supply the LiDAR mount/sensor, /scan bridge and wheel joint-state visualization automatically. Do not require manual Xacro/sensor construction before mapping. On this branch, require both worlds; put the IST LiDAR comparison after indoor baseline navigation, restore defaults before campus, and use a supplied offline campus GPS position-fusion comparison instead of a second LiDAR experiment. The baseline local EKF stays unchanged and does not consume GPS; indoor AMCL remains. Campus navigation uses a separate live supplied x/y/yaw GPS filter, rolling LiDAR costmaps and a command health gate. Live GPS-aided campus Nav2 is now supplied as a separate mode; only its global EKF may publish map -> odom, with no AMCL/SLAM/ground-truth transform publisher. Keep system understanding at 30%. Preserve mission-client and unrelated algorithm TODOs.
+
+- Keep the final README concise: required runnable steps and short command explanations stay inline; extended diagnostics live in optional COMMAND_REFERENCE.md. Campus GPS activity records one stationary-start loop and compares existing odometry/IMU with supplied ordinary-GPS and RTK-like two-state position filters on identical data from two independent simulated sensors. Known Home initialization comes from mission.json, never truth. Ground truth must be separate and used only for scoring. Report unmodified and explicitly artificial +15% prediction-scale cases separately; improvement is not guaranteed. Separately use live GPS navigation initialized with known Home pose/heading, with no ground-truth input. RTK-like means an idealized ~2 cm noise profile, not simulated correction infrastructure. Preserve student TODOs; utility/filter code here is instructor-supplied. Preserve the 30% system explanation and both-world requirements.
