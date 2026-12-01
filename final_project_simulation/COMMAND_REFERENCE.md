@@ -2,13 +2,15 @@
 
 All required instructions are in [the concise final README](README.md). The GPS activity there supersedes this reference's earlier three-location inspection exercise. Use this file only for extra command explanations, output examples and troubleshooting.
 
+<a id="gps-fusion-comparison-method"></a>
+
 ## GPS fusion comparison method
 
-The runnable student procedure and deliverables are in [Step 9](README.md#9-part-b--gps-fusion-comparison). This supplied teaching utility does not complete any existing student algorithm TODO.
+The runnable student procedure and deliverables are in [Step 9](README.md#9-part-b--gpsrtk-localization-and-outdoor-navigation). This supplied teaching utility does not complete any existing student algorithm TODO.
 
-- **Inputs:** `/odometry/filtered` from the existing local EKF (command-derived vx/vy plus IMU yaw rate), `/gps/fix`, and raw `/ground_truth/pose` in a **separate scoring file**. The recorder checks running EKF parameters, centered GPS mount, message frames, stationary start and clock monotonicity.
+- **Inputs:** `/odometry/filtered` from the existing local EKF (measured wheel-joint forward velocity plus IMU yaw rate), `/gps/fix`, and raw `/ground_truth/pose` in a **separate scoring file**. The recorder checks running EKF parameters, centered GPS mount, message frames, stationary start and clock monotonicity.
 - **Initialization:** read the same campus SDF datum and adjacent mission.json Home pose used by world.launch.py. Rotate/translate local odometry into world ENU using this known initial pose and first odometry yaw. Both variants receive the same prior. There is no truth-based trajectory alignment or GPS-based heading estimate.
-- **Conversion:** WGS84 latitude/longitude/altitude → ECEF → local ENU at the supplied world datum. This comparison supports ENU and heading_deg=0 only. It uses simulation meters, without undoing the teaching arena's geographic scaling. The centered GPS mount has zero horizontal lever arm; customized noncentered mounts are rejected.
+- **Conversion:** WGS84 latitude/longitude/altitude → ECEF → local ENU at the supplied world datum. This comparison supports ENU and heading_deg=0 only. It uses full-scale simulation meters; the old 0.06 campus factor is retired. The centered GPS mount has zero horizontal lever arm; customized noncentered mounts are rejected.
 - **Prediction:** the existing odometry/IMU trajectory supplies horizontal increments. A is their sum. B predicts with the same increments, then applies independent GPS position updates. This is a **two-state x/y Kalman filter**, not a full-state EKF or `navsat_transform_node` deployment. Neither heading nor the running ROS navigation estimate is corrected.
 - **Update:** `P ← P + Q`; `K = P(P + R)⁻¹`; `x ← x + K(z − x)`. The implementation uses the Joseph covariance update and rejects large Mahalanobis innovations. All tuning is explicitly recorded in metadata; it is illustrative, not a calibrated hardware uncertainty model.
 - **Unknown GPS covariance:** bridge covariance-type 0/invalid matrices use WGS84 conversion of the configured angular standard deviation into a nonzero per-axis meter covariance. At campus latitude, 0.000015 degrees is approximately 1.47 m East / 1.66 m North. No zero-variance GPS updates are accepted.
@@ -20,9 +22,12 @@ The runnable student procedure and deliverables are in [Step 9](README.md#9-part
 
 Keep the robot at Home until READY. Start a fresh world for a fresh record. Source the correct workspace and stop SLAM/Nav2. Use a new output directory, keep the corrected GPS noise, and ensure the ordinary world launch publishes GPS, filtered odometry and raw ground truth. The raw truth bridge is already supplied; do **not** start ground_truth_map_odom_bridge.py. A publisher count alone is not proof of arriving data.
 
-“Different EKF baseline” means runtime inputs/masks differ from the provided velocity + yaw-rate configuration; inspect them rather than silently comparing different estimators. Missing TF, moving before READY, clock reset, noncentered GPS, non-ENU datum, duplicate timestamps, odometry gaps or insufficient truth overlap require a fresh/repaired experiment. A synthetic test pass does not substitute for a WSL/Gazebo pilot.
+“Different EKF baseline” means runtime inputs/masks differ from the provided velocity + yaw-rate configuration; inspect them rather than silently comparing different estimators. Missing TF, moving before READY, clock reset, noncentered GPS, non-ENU datum, duplicate timestamps, odometry gaps or insufficient truth overlap require a fresh/repaired experiment.
 
-### Live GPS-aided navigation\n\nNow supplied separately in Step 9; see the GPS / RTK navigation method below.\n
+### Live GPS-aided navigation
+
+Required with the supplied campus map in Step 9B; see the method below.
+
 References: [Nav2 GPS navigation](https://docs.nav2.org/jazzy/tutorials/general_tutorials/navigation2_with_gps/navigation2_with_gps/), [robot_localization GPS integration](https://github.com/cra-ros-pkg/robot_localization/blob/jazzy/doc/integrating_gps.rst), [Gazebo NavSat](https://gazebosim.org/api/sim/8/classgz_1_1sim_1_1systems_1_1NavSat.html).
 
 
@@ -38,7 +43,7 @@ The recorder validates both sensor declarations and captures both streams. Its t
 
 ### Live GPS navigation
 
-`gps_navigation.launch.py` runs `gps_localizer.py`, waits for its complete readiness sentinel, then includes **navigation_launch.py only** from nav2_bringup. No AMCL, map server or saved-map localization is started. Temporary parameters remove static layers, enable rolling costmaps, retain LiDAR obstacle/inflation layers and disallow planning through unknown cells. Goals should be short and inside observed free space.
+`gps_navigation.launch.py` validates the full-scale `campus/reference.yaml`, derives a pedestrian-only map, waits for GPS readiness, and starts its map server plus navigation-only Nav2. No AMCL or SLAM runs. The global static costmap covers the campus at 0.25 m resolution; the fine 0.025 m local grid rolls around Goosebot and retains the static pedestrian mask and live LiDAR. Grass is forbidden in both. Follow required goals A/B/Home from Step 9B; the map-free short-range activity is retired.
 
 The live planar state is [x,y,yaw]. Initial position and global heading come from the **known commanded Home spawn**, not Gazebo truth or perfect IMU orientation. Body displacement and yaw increments come from the existing local odometry/IMU EKF. GPS positions update x/y; cross covariance can correct heading after motion. The supplied covariance model is illustrative, not hardware-calibrated. Physical GPS navigation needs appropriate global heading initialization/observability.
 
@@ -48,11 +53,11 @@ GPS fixes with up to 0.25 simulated seconds latency receive a small estimated-mo
 
 Nav2's collision monitor outputs `/gps_nav/cmd_vel_request`; the global localizer forwards it to `/cmd_vel` only while pose sources and LiDAR are fresh. A steady-clock watchdog also sends zero commands when unhealthy. Loss of accepted GPS for 2 simulated seconds, local odometry for 2 wall seconds, GPS for 20 wall seconds or scans for 5 wall seconds stops the localizer and its Nav2 launch. Request freshness is 0.5 simulated seconds with a 5-wall-second upper limit, allowing slow simulation. Normal Ctrl+C closes the gate and sends zero commands before shutting down. Keep teleop stopped, since a separate teleop publisher would bypass this command path.
 
-RTK-like mode uses 0.2 m goal tolerance; optional ordinary-GPS mode uses 1.5 m. Those settings deliberately reflect different precision and are not equal-accuracy benchmarks. Nav2's AMCL localization indicator may be inactive in GPS mode; use the GPS-ready message and TF, and distinguish lifecycle activity from action SUCCEEDED.
+Required campus-map mode uses RTK-like GPS with 0.2 m goal tolerance. Legacy filter code also supports ordinary-GPS tolerance 1.5 m, but that is not the required map-navigation mode. Those settings deliberately reflect different precision and are not equal-accuracy benchmarks. Nav2's AMCL localization indicator may be inactive in GPS mode; use the GPS-ready message and TF, and distinguish lifecycle activity from action SUCCEEDED.
 
-### Pilot before student release
+### Additional runtime checks
 
-Run the comparison with both actual Gazebo sensors, inspect synchronized A/B/C metrics, then test RTK-like live initialization, short Nav2 goals, Home return, obstacle detection, command/TF ownership and shutdown. Also test GPS/scan interruption. Offline tests and synthetic CSV plots are not end-to-end ROS/Gazebo validation. These launchers are simulation teaching tools, not validated physical-robot navigation software.
+Run the comparison with both actual Gazebo sensors, inspect synchronized A/B/C metrics, then test RTK-like live initialization, map-based A/B goals, Home return, obstacle detection, command/TF ownership and shutdown. Also test GPS/scan interruption. Offline tests and synthetic CSV plots are not end-to-end ROS/Gazebo validation. These launchers are simulation teaching tools, not validated physical-robot navigation software.
 
 
 ## Archived expanded instructions
@@ -63,7 +68,7 @@ The following older instructions are retained for troubleshooting only. GPS proc
 
 ## Before you start — use the current course files
 
-**Expected branch: `final-project-indoor-outdoor`.** This is the indoor/outdoor revision; do not merge `main` as a substitute for updates to this branch. First-time user? Fork and clone using [Setup Part 6](../lab00_setup/README.md#part-6--fork-and-clone-the-course-repository). An old ZIP download or an unchanged fork may contain obsolete commands.
+**Expected branch: `main`.** First-time user? Fork and clone using [Setup Part 6](../lab00_setup/README.md#part-6--fork-and-clone-the-course-repository). An old ZIP download or an unchanged fork may contain obsolete commands.
 
 In Ubuntu/WSL, save all editor files and check:
 
@@ -80,9 +85,9 @@ Once on the correct branch with a clean working tree:
 
 ```bash
 git fetch upstream &&
-git merge --no-edit upstream/final-project-indoor-outdoor &&
-git merge-base --is-ancestor upstream/final-project-indoor-outdoor HEAD &&
-echo "Current checkout includes the latest fetched final-project-indoor-outdoor course commits"
+git merge --no-edit upstream/main &&
+git merge-base --is-ancestor upstream/main HEAD &&
+echo "Current checkout includes the latest fetched main course commits"
 git log -1 --oneline
 ```
 
@@ -91,14 +96,14 @@ git log -1 --oneline
 | Command / part | What it does |
 |---|---|
 | `git fetch upstream` (students) / `git fetch origin` (instructor) | Downloads course-branch updates without changing your working files yet. |
-| `git merge --no-edit .../final-project-indoor-outdoor` | Integrates that remote branch into your current branch. Save your work first and resolve any reported conflicts. |
+| `git merge --no-edit .../main` | Integrates that remote branch into your current branch. Save your work first and resolve any reported conflicts. |
 | `git merge-base --is-ancestor ... HEAD` | Checks that your current history contains the fetched course commit; success is exit status zero. |
 | `git log -1 --oneline` | Displays the current commit so you can identify your version. |
 
 
 Continue only after the inclusion check succeeds. Reopen **this local README** in VS Code (**WSL: Ubuntu**) and follow it. VS Code Sync or pulling your fork alone does not fetch instructor updates; push your combined commits to your fork after a successful update. A Git update changes files, not installed packages: rebuild only when this lab's setup says it is needed.
 
-**Final version check:** this branch requires **both IST and campus**, an indoor LiDAR comparison, outdoor GPS inspection, and a system explanation. If your local final still says to choose one world, it has not received this revision.
+**Final version check:** this branch requires **both IST and campus**, the outdoor GPS experiment/navigation, and a system explanation; blocked-route testing and LiDAR tuning are optional. If your local final still says to choose one world, it has not received this revision.
 
 > [!IMPORTANT]
 > **Stop Gazebo with Ctrl+C in its launch terminal—not just the window's × button.** Closing the GUI can leave the simulation server and ROS nodes running, causing duplicate simulations or a GUI that does not match the robot/world queried from the terminal.
@@ -128,11 +133,11 @@ cd ~/courses/eel4332-autonomous-vehicle-labs/final_project_simulation
 
 Use that Ubuntu terminal for the commands below; follow any later `cd` commands as written. This assumes VS Code is installed on Windows with the **WSL extension**. If the repository is not cloned yet, complete Lab 00's clone step first.
 
-> **Branch preview:** this indoor/outdoor revision is on `final-project-indoor-outdoor`. Complete both required worlds below; `main` retains the earlier assignment until this revision is released.
+> **Current assignment:** the indoor/outdoor revision is released on `main`. Complete both required worlds below.
 
 ## Mission
 
-Use the **provided Goosebot model with its configured 2-D LiDAR** in **both IST (indoor) and campus (outdoor)**. In each world, build a short-route SLAM map, save it, restart with AMCL, navigate to **two destinations**, and return home. Complete one indoor LiDAR comparison and a guided outdoor GPS activity. Explain the measured data flow and algorithms in your own words. Physical Goosebot SLAM/Nav2 is not required; lane following remains the hardware component.
+Use the **provided Goosebot model with its configured 2-D LiDAR** in **both IST (indoor) and campus (outdoor)**. Build and save a short-route SLAM map in IST and use AMCL for indoor navigation. On campus, use the supplied pedestrian-only map and RTK-like GPS localization. In both worlds, visit **two destinations** and return home. Follow the current README for the required localization accuracy comparison and live RTK-like GPS navigation. Live navigation with non-RTK GPS strategies and LiDAR tuning are optional. Explain the measured data flow and algorithms in your own words. Physical Goosebot SLAM/Nav2 is not required; lane following remains the hardware component.
 
 ## Learning objectives
 
@@ -146,11 +151,11 @@ Use the **provided Goosebot model with its configured 2-D LiDAR** in **both IST 
 
 | Part | Required work | Saved map |
 |---|---|---|
-| A — IST indoors | Steps 3–6: short mapped route, two destinations and home; Step 7 blocked route; Step 8 one LiDAR setting comparison | `results/ist_map.yaml` and its image |
-| B — campus outdoors | Repeat Steps 3–6 on a short campus route, two destinations and home; Step 9 guided GPS activity | `results/campus_map.yaml` and its image |
-| C — system understanding | Complete [the system explanation](SYSTEM_EXPLANATION.md) using your actual topics, configuration and observations | One shared explanation covering both environments |
+| A — IST indoors | Steps 3–6: short mapped route, two destinations and home; blocked-route testing and LiDAR tuning optional | `results/ist_map.yaml` and its image |
+| B — campus outdoors | Follow Step 9 for the localization accuracy comparison and navigation to A, B, and Home | Accuracy plot and error table, and campus navigation video |
+| C — system understanding | Complete [the system explanation](SYSTEM_EXPLANATION.md) using your actual topics, configuration and observations | One individual report covering both environments |
 
-Complete IST first. Map enough space for your two destinations, a revisit and an alternative route; **do not map every room or the entire campus**. For campus, a route near IST and the neighboring crossings is sufficient; distant delivery pads are optional. The blocked-route test is required in IST; repeating it on campus is optional. Custom worlds and mission-client programming are optional extensions, not substitutes for either required world.
+Complete IST first. Map enough of IST for your two destinations, a revisit, and an alternative route. Then follow the main README for campus. Blocked-route testing, custom worlds, and mission-client programming are optional.
 
 ## AI assistance is allowed
 
@@ -158,9 +163,9 @@ You may use AI tools to help write or modify code, add sensors, configure ROS 2,
 
 ## Prerequisites and background
 
-Complete Labs 4–5, then follow Steps 1–4 below to build Goosebot and check it in IST before mapping; repeat the readiness check when switching to campus. The separate practice-arena warm-up is optional. Keep your existing Ubuntu 24.04/WSL, ROS 2 Jazzy, and Gazebo Harmonic installation. Use VS Code's **WSL: Ubuntu integrated terminal** or a separate **Ubuntu/WSL terminal**; both work. Each long-running launch needs its own terminal. Commands omit the shell prompt. **The course workflow uses native WSL/Jazzy; Docker is an optional alternative.**
+Complete Labs 4–5, then follow Steps 1–4 below to build Goosebot and check it in IST before mapping. The separate practice-arena warm-up is optional. Keep your existing Ubuntu 24.04/WSL, ROS 2 Jazzy, and Gazebo Harmonic installation. Use VS Code's **WSL: Ubuntu integrated terminal** or a separate **Ubuntu/WSL terminal**; both work. Each long-running launch needs its own terminal. Commands omit the shell prompt. **The course workflow uses native WSL/Jazzy; Docker is an optional alternative.**
 
-The Goosebot source is [hoanbklucky/goose, nav2 branch](https://github.com/hoanbklucky/goose/tree/nav2/11_simulation). It already supplies the body/wheels, drive plugin, stereo cameras, IMU, forward ToF, command-derived odometry, and EKF. **The narrow forward ToF is not a 360° mapping LiDAR.** The course build helper supplies the 360° LiDAR and bridge automatically. Start with those defaults; inspect/change one LiDAR setting only after completing IST mapping and saved-map navigation. Restore its baseline before starting campus.
+The Goosebot source is [hoanbklucky/goose, nav2 branch](https://github.com/hoanbklucky/goose/tree/nav2/11_simulation). It already supplies the body/wheels, drive plugin, stereo cameras, IMU and forward ToF. The course launcher supplies measured wheel-joint odometry and its local EKF configuration. **The narrow forward ToF is not a 360° mapping LiDAR.** The course build helper supplies the 360° LiDAR and bridge automatically. Start with those defaults; inspect/change one LiDAR setting only after completing IST mapping and saved-map navigation. Restore its baseline before starting campus.
 
 The original Goosebot default mode uses a pre-baked map and Gazebo ground-truth localization. **Do not use that mode as your final demonstration.** This project instead uses LiDAR SLAM Toolbox for mapping, then a saved map with AMCL. This differs from the TurtleBot/Cartographer preparation in Lab 4. Stereo RTAB-Map is optional. Do not launch the original `nav2_bringup.launch.py` or `stereo_slam.launch.py` alongside the commands below.
 
@@ -171,7 +176,7 @@ AMCL estimates the robot's pose on a saved map by matching live scans. Nav2's su
 | Environment | Features | Baseline / blocked world |
 |---|---|---|
 | **IST interior — Part A** | Photo-traced classrooms, oval hallway, two end cross-passages, north/south entrance lobbies and central side exits | `ist/ist.sdf` / `ist/ist_blocked.sdf` |
-| **Florida Poly campus — Part B** | Geographic footprints, lake chain, roads and causeways; larger mapping area | `campus/campus.sdf` / `campus/campus_blocked.sdf` |
+| **Florida Poly campus — Part B** | Geographic footprints, lake chain, roads and causeways; supplied pedestrian-only navigation map | `campus/campus.sdf` / `campus/campus_blocked.sdf` |
 | Optional custom world | Additional practice; requires checking collision geometry and a feasible alternative route | See [optional builder guide](CREATE_YOUR_OWN_WORLD.md) |
 
 <details>
@@ -188,7 +193,7 @@ Classroom identities and relative positions come from the first image's labels/b
 
 ![Geographic campus layout](campus/campus_plan.png)
 
-The campus is uniformly scaled to a 73 × 80 m teaching arena; some newer footprints and all building heights are approximate. Blue water has solid collision geometry. Grass remains traversable.
+The campus now uses 1:1 horizontal meters. Some footprints/heights and path widths remain approximate. Blue water has solid collision geometry; required pedestrian-only planning forbids grass.
 
 </details>
 
@@ -215,7 +220,7 @@ Run commands in the named Ubuntu/WSL terminal. These patterns recur throughout t
 
 The breakdowns below explain the runnable blocks; do not type table entries as additional commands.
 
-### 1. Install dependencies, copy Goosebot source, and build
+### 1. Install missing dependencies and copy the supplied Goosebot source
 
 Run once in Ubuntu/WSL. This supplements your existing installation; no Ubuntu/ROS reinstall or Docker is needed.
 
@@ -229,7 +234,7 @@ sudo apt install -y git python3-colcon-common-extensions python3-rosdep \
 source /opt/ros/jazzy/setup.bash
 ```
 
-In **your fork** of the course repository, copy only the provided source package (not its old build/install/virtual-environment directories). The pinned revision makes the starting model reproducible:
+In your course fork, copy only the provided source package (not its old build/install/virtual-environment directories). The pinned revision makes the starting model reproducible:
 
 ```bash
 cd ~/courses/eel4332-autonomous-vehicle-labs
@@ -242,8 +247,12 @@ git -C /tmp/eel4332-goose-source checkout bffaf3cdf2b38f3b5a53a977064e0c787e046f
 cp -r --update=none /tmp/eel4332-goose-source/11_simulation/ros2_ws/src/goosebot_0 final_project_simulation/src/
 # Omit the redundant packaged snapshot; the extracted source is already copied.
 rm -f final_project_simulation/src/goosebot_0/goosebot-simulation.zip
-# Link, fix script permissions, install dependencies, and build this source copy.
+# Required for Python launch executables with --symlink-install.
 bash final_project_simulation/goosebot/build_student_workspace.sh
+source /opt/ros/jazzy/setup.bash
+source ~/goosebot_ws/install/setup.bash
+ros2 pkg prefix goosebot_0
+ros2 pkg executables goosebot_0
 ```
 
 **Command breakdown**
@@ -258,55 +267,15 @@ bash final_project_simulation/goosebot/build_student_workspace.sh
 | `bash .../build_student_workspace.sh` | Runs the course setup/build helper: configures the supplied sensors/bridges, applies the legacy GPS-noise correction, prepares the workspace and builds the package. Rerun it after course/model changes; then source and relaunch. |
 
 
-**After the helper reports a successful build**, configure this terminal and check the installed package:
+The course launcher runs the repository’s `wheel_joint_odometry.py` directly; no installed command-to-odometry executable is required. The full source package is needed: `CMakeLists.txt`, `package.xml`, `scripts/`, `launch/`, `urdf/`, `config/`, `maps/`, and `worlds/`. The recursive copy above already includes these; copying only the xacro/launch files is insufficient. Keep scripts in `scripts/`; CMake installs them into ROS's libexec directory.
 
-```bash
-source /opt/ros/jazzy/setup.bash
-source ~/goosebot_ws/install/setup.bash
-ros2 pkg prefix goosebot_0
-ros2 pkg executables goosebot_0
-```
-
-Expected prefix: `$HOME/goosebot_ws/install/goosebot_0`. The helper builds/verifies in its own process; it does not configure the parent terminal. Source this workspace again in every launch terminal. Do not run the install/prefix checks before the build succeeds.
-
-The helper also supplies the LiDAR link/sensor, `/scan` bridge, and wheel joint-state publisher automatically. If the source was copied already, skip the clone/copy commands and run the helper from the repository root. It preserves model edits, creates the workspace source link only when absent, and refuses a link/source pointing to another checkout. Inspect and preserve files before changing such a link. The helper does not fetch a missing model; complete the full source-copy step first.
-
-
-The executable list must include `cmd_vel_to_odom.py`, `ground_truth_map_odom_bridge.py`, and `stereo_camera_info_fixer.py` before launching. The full source package is needed: `CMakeLists.txt`, `package.xml`, `scripts/`, `launch/`, `urdf/`, `config/`, `maps/`, and `worlds/`. The recursive copy above already includes these; copying only the xacro/launch files is insufficient. Keep scripts in `scripts/`; CMake installs them into ROS's libexec directory.
-
-The package lives in your course fork so your model edits can be committed/pushed; the workspace points to it. If the temporary clone already exists, reuse/check it instead of cloning again; the helper checks an existing workspace source link. If rosdep reports its database is uninitialized, run `sudo rosdep init` once and `rosdep update`, then retry. Do not copy old Docker build output. Rebuild after adding files or changing installation rules.
+The package lives in your course fork so you can commit your model edits; the instructor workspace points to it. If the temporary clone or symlink already exists, reuse/check it instead of repeating those commands. If rosdep reports its database is uninitialized, run `sudo rosdep init` once and `rosdep update`, then retry. Do not copy old Docker build output. Rebuild after adding files or changing installation rules.
 
 ### 1a. Troubleshooting — only if an executable is not found
 
 **If the build and executable checks in Step 1 pass, skip this section and continue to Step 2.**
 
-<details>
-<summary>Only if you see “executable cmd_vel_to_odom.py not found” — expand repair steps</summary>
-
-This message can mean a missing installed script **or a script without executable permission**. The supplied source revision stores its Python scripts as non-executable files, while the launch expects installed executables. With a symlink install, executable permission on the source matters.
-
-Stop the failed launch. In Ubuntu/WSL, repair permissions, reconfigure/build the existing package, then source it again:
-
-```bash
-source /opt/ros/jazzy/setup.bash
-cd ~/goosebot_ws
-ls src/goosebot_0/scripts/cmd_vel_to_odom.py
-chmod +x src/goosebot_0/scripts/*.py
-colcon build --symlink-install --packages-select goosebot_0 --cmake-force-configure
-source install/setup.bash
-ros2 pkg prefix goosebot_0
-ros2 pkg executables goosebot_0
-ls -l "$(ros2 pkg prefix goosebot_0)/lib/goosebot_0/cmd_vel_to_odom.py"
-test -x "$(ros2 pkg prefix goosebot_0)/lib/goosebot_0/cmd_vel_to_odom.py" && echo "Executable is ready"
-```
-
-Expect all three executable names listed above and **Executable is ready**. Launch the selected project world only after a successful build/check. The package prefix must belong to **~/goosebot_ws**; if it names another workspace, open a fresh terminal and source the correct one.
-
-If the first `ls` reports no such file, the source copy is incomplete. Repeat Step 1's **whole-package recursive copy from the pinned source** into `final_project_simulation/src/`, preserving your existing edits. Do not copy old build/install/log directories or place Python files manually inside `install/`.
-
-The package's `CMakeLists.txt` must contain `install(PROGRAMS ... DESTINATION lib/${PROJECT_NAME})` for the three launch scripts. The provided revision already does. If your local copy differs, compare/restore that install declaration and rebuild; preserve your modified model/configuration.
-
-</details>
+**Old odometry launch error?** Stop all launches, update this checkout and use the course `world.launch.py` below. It uses measured wheel joints and no longer starts `cmd_vel_to_odom.py`.
 
 
 ### 2. Use the supplied robot — no sensor editing yet
@@ -315,7 +284,7 @@ The Step 1 build helper automatically configures the copied Goosebot source with
 
 **Already completed the old setup?** Save/commit your work, pull the course updates, and run the Step 1 build helper again. It adds missing baseline components, preserves complete existing LiDAR settings, and stops on conflicting/partial edits rather than overwriting them. Then source the workspace and restart the simulator. Do not repeat the upstream clone/copy.
 
-Use the defaults first: 720 samples, ±π horizontal coverage, one scan plane, 10 Hz, 0.12–12 m range, and a level mount 0.18 m above `base_link`. Finish Steps 3–7 before changing these settings. Your work is to build a map, localize, navigate and evaluate the delivery mission; the indoor LiDAR experiment follows in Step 8, and the campus GPS activity in Step 9.
+Use the defaults first: 720 samples, ±π horizontal coverage, one scan plane, 10 Hz, 0.12–12 m range, and a level mount 0.18 m above `base_link`. Keep these defaults for the required project. LiDAR tuning is optional. Complete the campus localization accuracy comparison in Step 9A of the README.
 
 ### 3. Launch the current part’s world — Terminal 1
 
@@ -358,7 +327,7 @@ ros2 launch "$PWD/final_project_simulation/goosebot/world.launch.py" \
 
 *Expected campus view: Goosebot starts at IST’s south end on the yellow Home marker. The Entity Tree lists `campus`, `sun`, and `goosebot` separately.*
 
-See [the campus guide](campus/README.md) for expected spawn, mapping, and blocked-world instructions. The wrapper reads the home pose from the world's adjacent `mission.json`, adds mesh lookup paths, and starts the server/robot/GUI in order. Keep the entire world directory together. Goosebot does **not** need `TURTLEBOT3_MODEL`.
+See [the campus guide](campus/README.md) for spawn, reference map, and optional blocked-world instructions. The wrapper reads the home pose from the world's adjacent `mission.json`, adds mesh lookup paths, and starts the server/robot/GUI in order. Keep the entire world directory together. Goosebot does **not** need `TURTLEBOT3_MODEL`.
 
 #### Find Goosebot in the large world
 
@@ -442,7 +411,6 @@ ros2 topic hz /scan
 | `--once` | Prints one received message and exits; it may wait if no sample arrives. |
 | `--field header.frame_id` | Prints only the scan's frame name, rather than the full range array. |
 | `ros2 topic hz /scan` | Estimates message arrival rate in wall-clock time. Keep it running for several samples, then Ctrl+C. |
-
 
 
 <details>
@@ -532,13 +500,13 @@ source ~/goosebot_ws/install/setup.bash
 rviz2 --ros-args -p use_sim_time:=true
 ```
 
-2. In **Terminal 4**, start slow keyboard driving:
+2. In **Terminal 4**, start keyboard driving:
 
 ```bash
 source /opt/ros/jazzy/setup.bash
 source ~/goosebot_ws/install/setup.bash
 ros2 run teleop_twist_keyboard teleop_twist_keyboard \
-  --ros-args -p speed:=0.1 -p turn:=0.5
+  --ros-args -p speed:=0.81 -p turn:=1.73
 ```
 
 **Command breakdown**
@@ -546,7 +514,7 @@ ros2 run teleop_twist_keyboard teleop_twist_keyboard \
 | Command / part | What it does |
 |---|---|
 | `teleop_twist_keyboard teleop_twist_keyboard` | Runs keyboard control; focus this terminal before pressing movement keys. |
-| `speed:=0.1` / `turn:=0.5` | Sets the starting linear speed to 0.1 m/s and turn speed to 0.5 rad/s. |
+| `speed:=0.81` / `turn:=1.73` | Sets the starting linear speed to 0.81 m/s and turn speed to 1.73 rad/s. |
 | `i`, `j` / `l`, `k` | Move forward, turn left/right, and stop, respectively. Changing a speed setting alone does not move the robot. |
 
 
@@ -676,7 +644,6 @@ Keep the simulator and SLAM commands unchanged. You can skip adding the displays
 </details>
 
 
-
 **Terminal 4 — driving:**
 
 ```bash
@@ -685,7 +652,7 @@ source ~/goosebot_ws/install/setup.bash
 ros2 run teleop_twist_keyboard teleop_twist_keyboard
 ```
 
-Click inside Terminal 4 and follow **its printed key layout** (different from TurtleBot teleop). Start slowly. Map all mission routes and revisit an earlier area. For IST, map a connected hallway route covering your two destinations, a revisit and an alternative route around the test barrier; classroom interiors are optional. For campus, map a connected route near IST and neighboring crossings covering two chosen destinations. Full-world exploration is unnecessary.
+Click inside Terminal 4 and follow its printed key layout. Start slowly and map a connected IST hallway route covering your two destinations, a revisit, and an alternative route.
 
 <details>
 <summary>Example — IST mapping in progress</summary>
@@ -696,15 +663,6 @@ Early exploration produces a partial map around the entrance. Grey/white explore
 
 </details>
 
-<details>
-<summary>Example — campus mapping in progress</summary>
-
-![Campus mapping: growing RViz occupancy map beside Goosebot in Gazebo](images/campus_mapping.png)
-
-RViz on the left shows the partial occupancy map around the campus buildings; Gazebo on the right shows the same simulated environment. Map boundaries should follow the nearby building outlines, with RobotModel and TF reporting **Status: Ok**. Unexplored space remains unknown. Continue driving the delivery routes and alternative crossings before saving; your map and view need not match this screenshot exactly. The generic **2D Goal Pose** tool visible here is for this mapping layout; use the **Nav2 Goal** layout in Step 6 for navigation.
-
-</details>
-
 Stop robot motion. In another sourced terminal, save while SLAM and Gazebo remain running:
 
 ```bash
@@ -712,7 +670,7 @@ source /opt/ros/jazzy/setup.bash
 source ~/goosebot_ws/install/setup.bash
 cd ~/courses/eel4332-autonomous-vehicle-labs/final_project_simulation
 mkdir -p results
-MAP_NAME=ist_map  # Part B: change this to campus_map
+MAP_NAME=ist_map
 ros2 run nav2_map_server map_saver_cli -f "$PWD/results/$MAP_NAME" \
   --ros-args -p use_sim_time:=true
 ```
@@ -722,13 +680,13 @@ ros2 run nav2_map_server map_saver_cli -f "$PWD/results/$MAP_NAME" \
 | Command / part | What it does |
 |---|---|
 | `mkdir -p results` | Creates the output directory if it does not exist. |
-| `MAP_NAME=ist_map` | Sets a shell variable; use `campus_map` for Part B. Keep the assignment and save command in the same terminal. |
+| `MAP_NAME=ist_map` | Sets the IST map filename. Keep the assignment and save command in the same terminal. |
 | `nav2_map_server map_saver_cli` | Runs a one-time map-saving program while SLAM is publishing `/map`. |
 | `-f "$PWD/results/$MAP_NAME"` | Sets the output basename. The saver writes a map YAML and its image; keep them together. |
 | `--ros-args -p use_sim_time:=true` | Sets simulation time on the map-saving program. |
 
 
-Use `ist_map` for Part A and `campus_map` for Part B so neither map overwrites the other. Keep each YAML and its image together. For the viewing command below, substitute `campus_map` in Part B. To view the image, use an Ubuntu image viewer, or `python3 -c "from PIL import Image; Image.open('results/ist_map.pgm').save('results/ist_map.png')"` from this directory and open the PNG in VS Code (install `python3-pil` if needed). The PNG is a viewing copy; keep the original map files.
+Keep the IST YAML and image together.
 
 ### 6. Restart and navigate on your saved map
 
@@ -743,7 +701,7 @@ Switch from the mapping session to a fresh localization/navigation session:
 
 **Terminal 2 — AMCL/Nav2:**
 
-The command below loads the IST map. **For Part B, replace `results/ist_map.yaml` with `results/campus_map.yaml`** in this command and any map-load troubleshooting command. Never localize campus against the IST map.
+The command below loads the IST map. Follow Step 9B of the README for campus navigation on the supplied map.
 
 ```bash
 source /opt/ros/jazzy/setup.bash
@@ -758,7 +716,7 @@ ros2 launch "$PWD/final_project_simulation/goosebot/navigation.launch.py" \
 | Command / part | What it does |
 |---|---|
 | `.../goosebot/navigation.launch.py` | Starts the course saved-map AMCL/Nav2 wrapper; keep this terminal running. |
-| `map:=.../results/ist_map.yaml` | Selects your saved indoor map. Use `campus_map.yaml` for Part B; the YAML points to its map image. |
+| `map:=.../results/ist_map.yaml` | Selects your saved indoor map. The YAML points to its map image. |
 | Automatic map loading | The wrapper supplies the map to the map server. RViz and Gazebo are started separately; a manual load-map call is not a normal step. |
 
 
@@ -826,9 +784,9 @@ In RViz, **Map → Topic** must be `/map`, with Reliable / Transient Local QoS i
 
 Use **2D Pose Estimate** at the starting position, dragging in its heading direction. Enable Map and LaserScan `/scan`. **Alignment means live scan points overlap the saved map's wall edges** around several sides of the robot; they should not form a shifted/rotated outline. Costmap inflation colors are clearance margins, not the physical wall. If alignment is poor, correct the initial pose before sending goals. AMCL now owns `map → odom`; the EKF still owns `odom → base_footprint`.
 
-Send a nearby **Nav2 Goal** first, then visit **two chosen destinations and return home in each world**. Wait 3 seconds at each delivery. Clicking goals in RViz is sufficient; autonomous mission sequencing using the existing client scaffold is optional. Keep keyboard teleop stopped during navigation.
+Send a nearby **Nav2 Goal** first, then visit **two chosen destinations and return home in IST**. Wait 3 seconds at each delivery. Clicking goals in RViz is sufficient; autonomous mission sequencing using the existing client scaffold is optional. Keep keyboard teleop stopped during navigation.
 
-Select destinations and home on **your SLAM map**. The `mission.json` coordinates describe Gazebo/the geometric reference map, and may differ from your SLAM frame. Do not blindly copy them. Choose IST hallway destinations reachable within your mapped route. Campus destinations may be two safe points near IST; the remote pads are optional.
+For IST, select destinations and Home on **your SLAM map**. The `mission.json` coordinates describe Gazebo/the geometric reference map, and may differ from your SLAM frame. Do not blindly copy them. Choose IST hallway destinations reachable within your mapped route. For campus, follow Step 9B for goals A, B, and Home.
 
 <details>
 <summary>Example — saved-map localization and navigation in progress</summary>
@@ -839,15 +797,19 @@ Expect **Navigation: active**, **Localization: active**, and an evolving path/co
 
 </details>
 
-### 7. Test one blocked route
+### 7. Optional — test a blocked route
+
+No submission or grading requirement.
 
 For Part A, stop all launches and restart Step 3 with `ist/ist_blocked.sdf`. A campus repetition using `campus/campus_blocked.sdf` is optional. Keep your **baseline saved map**, robot, settings, and goals. Relaunch AMCL/Nav2 and initialize the pose again; do not remap the barrier.
 
 For IST the barrier crosses the upper hallway near the central junction at (0.5, 8.2) m; the lower loop and connecting passages provide alternatives. For campus it blocks one causeway. Check that live scans/costmaps detect it. Describe the actual result: detour, changed global path, recovery, stopping, or failure. A detour alone does not establish which algorithm replanned.
 
-### 8. Part A — compare one indoor LiDAR setting
+### 8. Optional — compare one indoor LiDAR setting
 
-**Do this after IST baseline navigation**, before starting campus. You do not need to build a sensor from scratch.
+No submission or grading requirement.
+
+**If you choose this optional extension**, do it after IST navigation and restore defaults before campus. You do not need to build a sensor from scratch.
 
 1. Save/commit your working baseline. Open `final_project_simulation/src/goosebot_0/urdf/robot.urdf.xacro` in VS Code.
 2. Find `<sensor type="gpu_lidar" name="lidar_sensor">` and inspect its settings:
@@ -863,7 +825,7 @@ For IST the barrier crosses the upper hallway near the central junction at (0.5,
 3. Change **one setting only**: for example horizontal samples **720 → 360**, or update rate **10 → 5**. Keep the original ToF and the `scan` topic/`lidar_link` frame unchanged. Do not globally replace values throughout the file.
 4. Save, stop launches with Ctrl+C, rebuild using the Step 1 helper, source your workspace and relaunch Step 3. The helper preserves your complete LiDAR's edited settings.
 5. Inspect `/scan` in RViz and compare with the baseline. Fewer samples give wider angular spacing; a lower update rate gives fewer scans per simulated second. With a slow Gazebo real-time factor, wall-clock `ros2 topic hz /scan` is lower than the sensor's configured rate.
-6. Restore the baseline setting before your final delivery demonstration. Include baseline/changed values, a screenshot for each, and a short observation in your shared system explanation. Report the effect you actually observed; do not claim better mapping or navigation without testing it.
+6. Restore the baseline setting before your final delivery demonstration. No screenshots or written comparison are required.
 
 <details>
 <summary>Optional — how the LiDAR link, joint, sensor and bridge are constructed</summary>
@@ -874,9 +836,9 @@ See [the beginner Xacro reference](goosebot/LIDAR_REFERENCE.md) for the complete
 
 ### 9. Part B — inspect GPS outdoors
 
-**What you must do:** inspect the supplied GPS configuration, run the message checks below, collect fixes at three stationary campus locations, and explain the observations in your shared system explanation.
+**What you must do:** inspect the supplied GPS configuration, run the message checks below, collect fixes at three stationary campus locations, and use this reference for extra practice. Follow the main README for the required report evidence.
 
-**No GPS code needs to be added for the supplied project.** Keep the existing Xacro, bridge and campus world settings. This is an inspection and measurement activity. Complete campus mapping and AMCL/Nav2 first, and keep the baseline LiDAR settings. This activity adds **GPS observations** to the outdoor experiment; the required navigation remains LiDAR/AMCL-based. GPS fusion is optional.
+**No GPS code needs to be added for the supplied project.** Keep the existing Xacro, bridge and campus world settings. This is an inspection and measurement activity. Keep the baseline LiDAR settings. Follow the README for live GPS-aided navigation on the supplied campus map.
 
 #### 9.1. Understand the three pieces
 
@@ -909,7 +871,7 @@ The existing world-level settings are:
 </spherical_coordinates>
 ```
 
-**Do not copy this XML into `robot.urdf.xacro` or paste another copy into the world.** For the supplied files, no edit or rebuild is needed for this inspection. If a block is missing from an older checkout, first update `final-project-indoor-outdoor` using the instructions at the top of this README and restart Gazebo. Custom-world modifications are optional and outside this required activity.
+**Do not copy this XML into `robot.urdf.xacro` or paste another copy into the world.** For the supplied files, no edit or rebuild is needed for this inspection. If a block is missing from an older checkout, first update `main` using the instructions at the top of this README and restart Gazebo. Custom-world modifications are optional and outside this required activity.
 
 </details>
 
@@ -917,7 +879,7 @@ This example follows [Gazebo Harmonic's spherical-coordinate/NavSat world](https
 
 #### 9.2. Launch and inspect messages
 
-Stop SLAM/Nav2/teleop and the simulator with Ctrl+C in their launch terminals after completing campus navigation. Start a fresh **measurement-only campus session** with the same baseline world in **Terminal 1**:
+Stop SLAM/Nav2/teleop and the simulator with Ctrl+C in their launch terminals before starting this optional measurement-only session. Start a fresh **measurement-only campus session** with the same baseline world in **Terminal 1**:
 
 ```bash
 source /opt/ros/jazzy/setup.bash
@@ -927,7 +889,7 @@ ros2 launch "$PWD/final_project_simulation/goosebot/world.launch.py" \
   world:="$PWD/final_project_simulation/campus/campus.sdf"
 ```
 
-Keep Terminal 1 running. Use Step 4's slow keyboard-driving command in **Terminal 4** when moving between measurement locations; press `k` to stop before sampling. Keep SLAM/Nav2 stopped during these measurements. In **Terminal 2**, source the same workspace:
+Keep Terminal 1 running. Use the keyboard-driving command in **Terminal 4** when moving between measurement locations; press `k` to stop before sampling. Keep SLAM/Nav2 stopped during these measurements. In **Terminal 2**, source the same workspace:
 
 ```bash
 source /opt/ros/jazzy/setup.bash
@@ -962,7 +924,7 @@ ros2 topic hz /gps/fix
 
 **Large jumps between nearby or stationary samples indicate a configuration problem.** In Gazebo Sensors 8, the upstream horizontal `<stddev>1.5</stddev>` is applied in degrees, causing hundred-kilometer errors. My earlier instructions incorrectly described that value as meters. The course setup now changes only that legacy GPS horizontal default to `0.000015` degrees, preserves the vertical `3.0` m setting, and leaves other custom values unchanged.
 
-**For an existing workspace:** save your edits, update `final-project-indoor-outdoor` using the instructions at the top, stop all simulator/ROS launches with Ctrl+C, then run the Step 1 build helper again. Source the rebuilt workspace and restart the campus world. Inspect the copied Xacro: inside `gps_sensor → navsat → position_sensing → horizontal → noise`, expect `<stddev>0.000015</stddev>`. Do not replace unrelated `1.5` values. Existing fixes collected with the legacy setting should be collected again. If large offsets persist after this correction, verify the active campus world's datum and launch path. No Gazebo runtime validation of the correction was available during authoring.
+**For an existing workspace:** save your edits, update `main` using the instructions at the top, stop all simulator/ROS launches with Ctrl+C, then run the Step 1 build helper again. Source the rebuilt workspace and restart the campus world. Inspect the copied Xacro: inside `gps_sensor → navsat → position_sensing → horizontal → noise`, expect `<stddev>0.000015</stddev>`. Do not replace unrelated `1.5` values. Existing fixes collected with the legacy setting should be collected again. If large offsets persist after this correction, verify the active campus world's datum and launch path.
 
 Stop `hz` with Ctrl+C before the next command. Expect `sensor_msgs/msg/NavSatFix` messages containing timestamp, frame, status, latitude/longitude in **degrees**, altitude in **meters**, and covariance/type fields. Inspect `status` and `position_covariance_type`; do not assume the bridge reports known uncertainty. Record the actual frame (expected `gps_link`).
 
@@ -1007,11 +969,11 @@ Explain why readings vary while stationary and whether the differences between l
 
 #### 9.4. Explain coordinates and actual fusion
 
-World +x is east and +y is north (ENU). The datum anchors the simulation at the approximate campus origin, but the arena uses **0.06-scaled geography**. GPS follows distances in the simulation; it will not reproduce the real building coordinates from OSM. Noise remains in simulation meters and can be large relative to this teaching arena. Do not use these synthetic fixes for real campus navigation.
+World +x is east and +y is north (ENU). The campus now uses full-scale horizontal meters at the supplied geographic datum. Widths and footprints remain approximate; GPS profiles are synthetic, not a surveyed real-campus positioning system.
 
 Your SLAM `map` has its own origin/heading. Latitude/longitude cannot be sent directly as a Nav2 `map`-frame XY goal or copied into an EKF's Cartesian odometry input. GPS requires geographic-to-local conversion, frame/heading alignment and covariance handling before fusion.
 
-Inspect the installed `config/ekf.yaml`: does it subscribe to GPS at all? In the supplied baseline it does not; adding a bridge does not change filter inputs. Keep one owner of `map → odom` (AMCL during saved-map navigation) and one owner of `odom → base_footprint` (the local EKF). Do not add another TF publisher to make GPS appear connected.
+Inspect the course `final_project_simulation/goosebot/ekf_wheel.yaml`: does it subscribe to GPS at all? In the supplied baseline it does not; adding a bridge does not change filter inputs. Keep one owner of `map → odom` (AMCL during saved-map navigation) and one owner of `odom → base_footprint` (the local EKF). Do not add another TF publisher to make GPS appear connected.
 
 **Required conclusion:** explain what GPS adds, what LiDAR still provides, why the required system does or does not fuse GPS, and what extra components would be needed. A working `/gps/fix` display is GPS integration/inspection evidence, not evidence of GPS-aided localization.
 
@@ -1024,36 +986,34 @@ Inspect the installed `config/ekf.yaml`: does it subscribe to GPS at all? In the
 - No Gazebo messages: check sensor declaration, NavSat world plugin and spherical coordinates. A ROS topic publisher alone does not prove sensor samples exist.
 - Gazebo messages but no ROS messages: check the installed bridge's type/direction/exact topic, correct sourced workspace, and bridge logs. Restart after configuration changes; avoid a duplicate bridge.
 
-**INSTRUCTOR VALIDATION REQUIRED:** XML, bridge types and baseline sensor configuration were checked against source. Pilot message publication, TF, simulated rate and stationary/moving readings on course WSL before release. No Gazebo runtime test was available during authoring.
 
 ### 10. Explain and compare the complete system
 
-Complete [SYSTEM_EXPLANATION.md](SYSTEM_EXPLANATION.md). Include a sensor/topic table, a data-flow diagram, exact EKF inputs, mapping versus localization, TF ownership, planning/control, your two sensor activities, and an indoor/outdoor comparison. Support claims with your running topics, configuration and results. This is a required course outcome, not an optional appendix.
+Use the [Word report template](Goosebot_Final_Project_Report_Template.docx) to record and explain the results from the required project steps.
 
 ## Success criteria
 
-- Separate student-built IST and campus maps, each with a revisit and enough route coverage.
+- One student-built IST map with a revisit and enough route coverage.
 - AMCL scan/map alignment, two reached destinations and return home in **each** world.
-- One IST blocked-route attempt with evidence of the actual response (failure may be analyzed).
-- One controlled indoor LiDAR comparison; baseline restored before campus.
 - GPS messages and observations from three outdoor locations; no unsupported fusion claim.
 - A correct system explanation tied to the actual configuration and evidence.
 
 ## What to submit
 
-- **Two joined-clip videos, about 2–3 minutes each:** one IST and one campus. Each shows mapping/revisit, saved-map AMCL alignment, two reached destinations and home. Include the IST blocked attempt and brief LiDAR/GPS evidence where appropriate. Do not record installation or full driving sessions.
-- **Your fork/code and evidence:** model and configuration, `ist_map.yaml`/image and `campus_map.yaml`/image, commands, chosen map-frame goals/home, LiDAR comparison screenshots, and GPS readings at three locations. Exclude `build/`, `install/`, `log/`, databases and bags.
-- **One system explanation, about 2–3 pages plus the topic table/diagram:** follow [the worksheet](SYSTEM_EXPLANATION.md), write in your own words, and list each member's contribution. Concise, accurate reasoning matters more than length.
+- **Individual report.** Use the [Word report template](Goosebot_Final_Project_Report_Template.docx) to paste results from the required project steps, briefly explain each result, and reflect on indoor and outdoor mapping and navigation.
+- **Two navigation videos or video links, about 2–3 minutes each.** Submit one for IST and one for campus. Show navigation to two destinations and back Home using AMCL in IST and RTK-like GPS localization on campus. Use goals A and B on the supplied pedestrian-only campus map. Make sure the instructor can open both links if you submit links.
+- **GitHub repository link.** Link to your individual project repository and give the instructor access. Include your model/configuration, your saved IST map (YAML and image), and the commands and goals needed to reproduce your runs. Exclude build, install, and log directories, databases, and ROS bags.
 
-| Assessment | Weight |
+AI assistance is allowed. Test its output and explain your work in your own words.
+
+| Deliverable | Weight |
 |---|---:|
-| Mapping and AMCL in both worlds | 25% |
-| Navigation in both worlds and IST blocked-route evidence | 25% |
-| Indoor LiDAR comparison and outdoor GPS activity | 15% |
-| System understanding and evidence-based explanation | 30% |
-| Reproducibility and contributions | 5% |
+| Individual report | 50% |
+| IST navigation video | 20% |
+| Campus navigation video | 20% |
+| GitHub repository and reproducibility | 10% |
+|---|---:|
 
-No custom planner, mission-client implementation, or GPS fusion implementation is required. Retain and analyze failed attempts; ground-truth localization cannot substitute for SLAM/AMCL evidence.
 
 <details>
 <summary>Optional display troubleshooting — wheels or map rendering</summary>
@@ -1222,4 +1182,3 @@ The warm-up arena has low boundary walls and three blocks. RViz shows **Feedback
 
 References: [Goosebot source](https://github.com/hoanbklucky/goose/tree/nav2/11_simulation), [SLAM Toolbox](https://github.com/SteveMacenski/slam_toolbox), [Nav2 configuration](https://docs.nav2.org/configuration/index.html), [Gazebo sensors](https://gazebosim.org/docs/harmonic/sensors/). All required commands are above.
 
-**INSTRUCTOR VALIDATION REQUIRED:** the new Goosebot integration and image-derived IST world have offline syntax/geometry checks, not an end-to-end Gazebo run. Pilot the readiness check in each project world, sensor rendering/TF, mapping, saved-map localization, two destinations/home in each world, the indoor LiDAR comparison, campus GPS messages/noise, and the IST blocked variant (campus blocked optional) on the course WSL installation before release. Starting configurations require local verification and may need tuning.

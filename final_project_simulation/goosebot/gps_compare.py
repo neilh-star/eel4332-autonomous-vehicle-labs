@@ -33,24 +33,93 @@ def yaw_of(q):
                       1 - 2 * (q.y * q.y + q.z * q.z))
 
 
+def read_baseline_parameters():
+    """Retry incomplete dumps, then query parameters individually if needed."""
+    import yaml
+
+    required = {'odom0', 'odom0_config', 'imu0', 'imu0_config', 'world_frame'}
+    last_error = 'empty parameter response'
+    for attempt in range(3):
+        try:
+            dumped = subprocess.run(
+                ['ros2', 'param', 'dump', '/ekf_filter_node'],
+                capture_output=True, text=True, timeout=15, check=True)
+            runtime = yaml.safe_load(dumped.stdout)
+            entry = runtime.get('/ekf_filter_node', runtime.get('ekf_filter_node', {})) if isinstance(runtime, dict) else {}
+            params = entry.get('ros__parameters', {}) if isinstance(entry, dict) else {}
+            if isinstance(params, dict) and required <= params.keys():
+                return params
+            last_error = 'empty or incomplete parameter dump'
+        except (subprocess.SubprocessError, yaml.YAMLError) as exc:
+            last_error = str(exc)
+        if attempt < 2:
+            time.sleep(0.3)
+
+    # Some ROS CLI/service responses yield an empty dump while individual gets
+    # work. List all inputs as well, so this fallback cannot hide extra sensors.
+    print('EKF parameter dump unavailable; checking individual parameters.', flush=True)
+    try:
+        listed = subprocess.run(
+            ['ros2', 'param', 'list', '/ekf_filter_node'],
+            capture_output=True, text=True, timeout=15, check=True)
+        names = set(required)
+        listed_names = {line.strip() for line in listed.stdout.splitlines()}
+        if not required <= listed_names:
+            raise ValueError('Parameter list is empty or incomplete')
+        for line in listed.stdout.splitlines():
+            name = line.strip()
+            for family in ('odom', 'pose', 'twist', 'imu'):
+                if name.startswith(family) and name[len(family):].isdigit():
+                    names.add(name)
+        params = {}
+        for name in sorted(names):
+            result = subprocess.run(
+                ['ros2', 'param', 'get', '/ekf_filter_node', name],
+                capture_output=True, text=True, timeout=15, check=False)
+            output = result.stdout.strip()
+            error = result.stderr.strip()
+            # robot_localization declares optional inputs (imu1, odom1, ...)
+            # with no value. They are listed, but are not configured sensors.
+            not_set = any(message.rstrip('.') == 'Parameter not set'
+                          for message in (output, error))
+            if name not in required and not_set and result.returncode in (0, 1):
+                params[name] = None
+                continue
+            if result.returncode:
+                raise ValueError(f'Could not read {name}: {error or output}')
+            prefix, separator, value = output.partition(':')
+            if not separator or prefix not in (
+                    'String value is', 'Boolean values are'):
+                raise ValueError(f'Could not read {name}: {result.stdout.strip()}')
+            params[name] = value.strip() if prefix == 'String value is' else yaml.safe_load(value)
+        return params
+    except (subprocess.SubprocessError, yaml.YAMLError, ValueError) as exc:
+        raise ValueError(
+            'Could not read running EKF parameters; this is not a confirmed '
+            f'configuration mismatch ({last_error}; individual query: {exc}). '
+            'Keep the world running and check ros2 param list /ekf_filter_node.') from exc
+
+
 def inspect_baseline():
     # Inspect running baseline inputs, rather than assuming messages imply fusion.
-    dumped = subprocess.run(['ros2', 'param', 'dump', '/ekf_filter_node'],
-                            capture_output=True, text=True, timeout=15, check=True)
-    import yaml
-    runtime = yaml.safe_load(dumped.stdout)
-    params = next(iter(runtime.values()))['ros__parameters']
+    params = read_baseline_parameters()
     expected_odom = [False] * 15
-    expected_odom[6:8] = [True, True]
+    expected_odom[6] = True
     expected_imu = [False] * 15
     expected_imu[11] = True
-    if (params.get('odom0_config') != expected_odom
-            or params.get('imu0_config') != expected_imu
-            or str(params.get('odom0', '')).strip('/') != 'odom_cmdvel'
-            or str(params.get('imu0', '')).strip('/') != 'imu/data'
-            or params.get('world_frame') != 'odom'):
-        raise ValueError('Running EKF differs from the supplied velocity + IMU-yaw-rate baseline. '
-                         'Inspect its parameters before using this GPS mode.')
+    expected = {
+        'odom0_config': expected_odom, 'imu0_config': expected_imu,
+        'odom0': 'wheel/odometry', 'imu0': 'imu/data', 'world_frame': 'odom',
+    }
+    differences = []
+    for name, wanted in expected.items():
+        actual = params.get(name)
+        comparable = actual.strip('/') if name in ('odom0', 'imu0') and isinstance(actual, str) else actual
+        if comparable != wanted:
+            differences.append(f'{name}: got {actual!r}, expected {wanted!r}')
+    if differences:
+        raise ValueError('Running EKF differs from the supplied baseline: '
+                         + '; '.join(differences))
     for family in ('odom', 'pose', 'twist', 'imu'):
         allowed = {'odom0', 'imu0'}
         for name, value in params.items():
@@ -84,7 +153,8 @@ def record(args):
     metadata = {
         'schema': 2, 'complete': False, 'world': world,
         'profiles': PROFILES,
-        'baseline': '/odometry/filtered: command-derived vx/vy + IMU yaw rate',
+        'motion_source': 'wheel_joint_velocity',
+        'baseline': '/odometry/filtered: measured wheel-joint vx + IMU yaw rate',
         'topics': {'odometry': '/odometry/filtered', 'gps': '/gps/fix',
                    'rtk': '/gps/rtk_fix',
                    'evaluation_only': '/ground_truth/pose'},
@@ -321,6 +391,10 @@ def report(args):
 
     directory = Path(args.input).expanduser().resolve()
     meta, t, cases, gps_t, gps_xy = estimate_recording(directory)
+    motion_source = meta.get('motion_source', 'legacy_or_unspecified')
+    if motion_source != 'wheel_joint_velocity':
+        print('Historical recording: this is not a confirmed measured-wheel baseline. '
+              'Record a fresh run for the current wheel/IMU experiment.')
     # Only now load evaluation data, after both estimates have been computed.
     truth_rows = sorted(read_csv(directory / 'truth.csv'), key=lambda r: float(r['t']))
     truth_t = np.array([float(r['t']) for r in truth_rows])
@@ -335,6 +409,7 @@ def report(args):
     summary = {
         'comparison': 'Identical recording; known spawn pose, no ground-truth estimator input',
         'scope': 'Offline planar position fusion; baseline IMU/odometry EKF and Nav2 unchanged',
+        'motion_source': motion_source,
         'controlled_prediction_scale': meta['settings']['controlled_prediction_scale'],
         'controlled_case_is_artificial': True, 'settings': meta['settings'], 'metrics': metrics,
     }
@@ -408,3 +483,5 @@ def main(argv=None):
 
 if __name__ == '__main__':
     main()
+
+

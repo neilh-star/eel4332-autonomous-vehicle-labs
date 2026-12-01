@@ -154,15 +154,30 @@ class GPSNavigationTests(unittest.TestCase):
         args = SimpleNamespace(world=HERE.parent / 'campus/campus.sdf', home=True)
         np.testing.assert_allclose(goal_xy(args), [*self.world['home_xy'], self.world['home_yaw']])
 
+    def test_named_campus_goals_are_read_from_mission(self):
+        from types import SimpleNamespace
+        import json
+        world = HERE.parent/'campus/campus.sdf'
+        mission=json.loads(world.with_name('mission.json').read_text())
+        for goal in mission['navigation_goals']:
+            args=SimpleNamespace(world=world,home=False,waypoint=goal['id'])
+            np.testing.assert_allclose(goal_xy(args),[*goal['xy'],goal['yaw']])
+        with self.assertRaisesRegex(ValueError,'Unknown campus waypoint'):
+            goal_xy(SimpleNamespace(world=world,home=False,waypoint='old_scaled_goal'))
+
     def test_running_baseline_validation_rejects_hidden_gps_input(self):
         from types import SimpleNamespace
-        p = {'world_frame': 'odom', 'odom0': 'odom_cmdvel', 'imu0': 'imu/data',
-             'odom0_config': [False] * 6 + [True, True] + [False] * 7,
+        p = {'world_frame': 'odom', 'odom0': 'wheel/odometry', 'imu0': 'imu/data',
+             'odom0_config': [False] * 6 + [True] + [False] * 8,
              'imu0_config': [False] * 11 + [True] + [False] * 3}
         def dumped():
             return SimpleNamespace(stdout=yaml.safe_dump({'ekf_filter_node': {'ros__parameters': p}}))
         with patch('gps_compare.subprocess.run', side_effect=lambda *a, **k: dumped()):
             self.assertEqual(inspect_baseline(), p)
+            p['odom0'] = 'odom_cmdvel'
+            with self.assertRaisesRegex(ValueError, 'odom0'):
+                inspect_baseline()
+            p['odom0'] = 'wheel/odometry'
             p['odom1'] = '/gps/already_fused'
             with self.assertRaisesRegex(ValueError, 'Additional baseline input'):
                 inspect_baseline()
@@ -170,3 +185,4 @@ class GPSNavigationTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
