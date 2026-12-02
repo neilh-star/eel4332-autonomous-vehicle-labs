@@ -1,0 +1,27 @@
+Terminal 1: Launch Gazebo IST World
+source ~/.bashrc
+source /opt/ros/jazzy/setup.bash
+source ~/goosebot_ws/install/setup.bash
+cd ~/courses/eel4332-autonomous-vehicle-labs
+ros2 launch "$PWD/final_project_simulation/goosebot/world.launch.py" \
+  world:="$PWD/final_project_simulation/ist/ist.sdf"
+
+Terminal 2: Launch SLAM
+source ~/.bashrc
+source /opt/ros/jazzy/setup.bash
+source ~/goosebot_ws/install/setup.bash
+cd ~/courses/eel4332-autonomous-vehicle-labs
+ros2 launch slam_toolbox online_async_launch.py use_sim_time:=true \
+  slam_params_file:="$PWD/final_project_simulation/goosebot/slam_goosebot.yaml"
+
+Terminal 3 Launch Rviz2
+source ~/.bashrc
+source /opt/ros/jazzy/setup.bash
+source ~/goosebot_ws/install/setup.bash
+rviz2 --ros-args -p use_sim_time:=true
+
+Terminal 4: Start Robot Tele-op Control
+source /opt/ros/jazzy/setup.bash
+source ~/goosebot_ws/install/setup.bash
+ros2 run teleop_twist_keyboard teleop_twist_keyboard \
+  --ros-args -p speed:=0.1 -p turn:=0.5

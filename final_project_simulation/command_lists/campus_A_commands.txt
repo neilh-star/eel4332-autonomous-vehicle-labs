@@ -1,0 +1,32 @@
+Terminal 1: Launch Gazebo Campus World
+source ~/.bashrc
+source /opt/ros/jazzy/setup.bash
+source ~/goosebot_ws/install/setup.bash
+cd ~/courses/eel4332-autonomous-vehicle-labs
+ros2 launch "$PWD/final_project_simulation/goosebot/world.launch.py" \
+  world:="$PWD/final_project_simulation/campus/campus.sdf" gps_profile:=comparison
+
+Terminal 2: List All Topics and Echo Select Topics
+source ~/.bashrc
+source /opt/ros/jazzy/setup.bash
+source ~/goosebot_ws/install/setup.bash
+ros2 topic list -t
+ros2 topic echo /gps/fix --once
+ros2 topic echo /gps/rtk_fix --once
+ros2 topic echo /imu/data --once
+ros2 topic echo /joint_states --once
+ros2 topic echo /scan --once
+
+Terminal 3: Launch GPS Comparison
+source ~/.bashrc
+source /opt/ros/jazzy/setup.bash
+source ~/goosebot_ws/install/setup.bash
+cd ~/courses/eel4332-autonomous-vehicle-labs
+ros2 launch "$PWD/final_project_simulation/goosebot/gps_compare.launch.py" \
+  output:="$PWD/final_project_simulation/results/gps_rtk_comparison"
+
+Terminal 4: Start Robot Tele-op Control
+source /opt/ros/jazzy/setup.bash
+source ~/goosebot_ws/install/setup.bash
+ros2 run teleop_twist_keyboard teleop_twist_keyboard \
+  --ros-args -p speed:=0.81 -p turn:=1.73

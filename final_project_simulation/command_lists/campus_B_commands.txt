@@ -1,0 +1,31 @@
+Terminal 1: Start Gazebo Campus World
+source ~/.bashrc
+source /opt/ros/jazzy/setup.bash
+source ~/goosebot_ws/install/setup.bash
+cd ~/courses/eel4332-autonomous-vehicle-labs
+ros2 launch "$PWD/final_project_simulation/goosebot/world.launch.py" \
+  world:="$PWD/final_project_simulation/campus/campus.sdf" gps_profile:=rtk
+
+Terminal 2: Start GPS Navigation
+source ~/.bashrc
+source /opt/ros/jazzy/setup.bash
+source ~/goosebot_ws/install/setup.bash
+cd ~/courses/eel4332-autonomous-vehicle-labs
+ros2 launch "$PWD/final_project_simulation/goosebot/gps_navigation.launch.py" \
+  profile:=rtk reference_map:="$PWD/final_project_simulation/campus/reference.yaml"
+
+Terminal 3: Start Rviz2
+source ~/.bashrc
+source /opt/ros/jazzy/setup.bash
+source ~/goosebot_ws/install/setup.bash
+cd ~/courses/eel4332-autonomous-vehicle-labs
+rviz2 -d "$PWD/final_project_simulation/goosebot/gps_reference_navigation.rviz" \
+  --ros-args -p use_sim_time:=true
+
+Terminal 4: Sequential Goal Commands
+source /opt/ros/jazzy/setup.bash
+source ~/goosebot_ws/install/setup.bash
+cd ~/courses/eel4332-autonomous-vehicle-labs
+python3 final_project_simulation/goosebot/gps_goal.py --waypoint A && \
+python3 final_project_simulation/goosebot/gps_goal.py --waypoint B && \
+python3 final_project_simulation/goosebot/gps_goal.py --home

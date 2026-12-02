@@ -1,0 +1,23 @@
+Terminal 1: Launch Gazebo IST world
+source ~/.bashrc
+source /opt/ros/jazzy/setup.bash
+source ~/goosebot_ws/install/setup.bash
+cd ~/courses/eel4332-autonomous-vehicle-labs
+ros2 launch "$PWD/final_project_simulation/goosebot/world.launch.py" \
+  world:="$PWD/final_project_simulation/ist/ist.sdf"
+
+Terminal 2: Launch Rviz2
+source ~/.bashrc
+source /opt/ros/jazzy/setup.bash
+source ~/goosebot_ws/install/setup.bash
+rviz2 -d "$(ros2 pkg prefix nav2_bringup)/share/nav2_bringup/rviz/nav2_default_view.rviz" \
+  --ros-args -p use_sim_time:=true
+
+
+Terminal 3: Load IST Map
+source ~/.bashrc
+source /opt/ros/jazzy/setup.bash
+source ~/goosebot_ws/install/setup.bash
+cd ~/courses/eel4332-autonomous-vehicle-labs
+ros2 launch "$PWD/final_project_simulation/goosebot/navigation.launch.py" \
+  map:="$PWD/final_project_simulation/results/ist_map.yaml"

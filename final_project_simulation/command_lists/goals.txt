@@ -1,0 +1,7 @@
+IST Mapping: Travel around the main outside path of the IST. Pass through the three major cross corridors. Stop at select rooms to map them out completely. Set forward speed no higher than 2.5 to allow nearly complete mapping of most rooms in passing.
+
+IST Navigation: Pick any two rooms that are completely or mostly mapped, then return to the starting home area.
+
+Campus Navigation Part A: Travel in a curved loop path with several turns. Distance is arbitrary, but should be done enough to exceed 10 m. Make sure forward speed does not exceed 2.0, the maximum used during the GPS comparison.
+
+Campus Navigation Part B: Uses the supplied A, B, and Home goals. Choose any arbitrary location near the outside of the valid paths to verify goal rejection on grass/water. Choose any location (as accurately as possible based on the Gazebo map) near the asphalt roads to verify goal rejection.
